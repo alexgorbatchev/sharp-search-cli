@@ -126,7 +126,7 @@ jobs:
         run: |
           shopt -s nullglob
           archives=(*.tar.gz *.zip)
-          test "${#archives[@]}" -eq 6
+          test "${#archives[@]}" -eq 5
           sha256sum "${archives[@]}" > checksums.txt
           git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
           test -s "$RUNNER_TEMP/release-notes.md"
