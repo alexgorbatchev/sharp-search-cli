@@ -1,3 +1,4 @@
+use crate::sites::{Element, SiteParser, parsers_for};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -561,7 +562,8 @@ pub fn page_text(body: &[u8], base_url: &str, declared_charset: Option<&str>) ->
 
     place_streamed(&mut dom);
 
-    let full_text = text_of(&dom, &[dom.document], base.as_ref());
+    let sites = parsers_for(base.as_ref());
+    let full_text = text_of(&dom, &[dom.document], base.as_ref(), &sites);
 
     let mains = find_all_tags(&dom, dom.document, "main");
     let candidates = if mains.is_empty() {
@@ -571,7 +573,7 @@ pub fn page_text(body: &[u8], base_url: &str, declared_charset: Option<&str>) ->
     };
 
     let text = if candidates.len() == 1 {
-        let main_text = text_of(&dom, &candidates, base.as_ref());
+        let main_text = text_of(&dom, &candidates, base.as_ref(), &sites);
         if main_text.chars().count() * 2 > full_text.chars().count() {
             main_text
         } else {
@@ -699,10 +701,10 @@ fn place_streamed(dom: &mut Dom) {
     }
 }
 
-fn text_of(dom: &Dom, roots: &[usize], base: Option<&Url>) -> String {
+fn text_of(dom: &Dom, roots: &[usize], base: Option<&Url>, sites: &[&dyn SiteParser]) -> String {
     let mut out = Vec::new();
     for &root in roots {
-        render(dom, root, base, &mut out);
+        render(dom, root, base, sites, &mut out);
     }
     let joined = out.concat();
     let mut lines = Vec::new();
@@ -724,11 +726,17 @@ fn text_of(dom: &Dom, roots: &[usize], base: Option<&Url>) -> String {
         .to_string()
 }
 
-fn render(dom: &Dom, id: usize, base: Option<&Url>, out: &mut Vec<String>) {
+fn render(
+    dom: &Dom,
+    id: usize,
+    base: Option<&Url>,
+    sites: &[&dyn SiteParser],
+    out: &mut Vec<String>,
+) {
     match &dom.nodes[id].kind {
         NodeKind::Document => {
             for &child in &dom.nodes[id].children {
-                render(dom, child, base, out);
+                render(dom, child, base, sites, out);
             }
         }
         NodeKind::Text(text) => {
@@ -739,6 +747,11 @@ fn render(dom: &Dom, id: usize, base: Option<&Url>, out: &mut Vec<String>) {
             let Some(tag) = dom.elem_tag(id) else {
                 return;
             };
+            let element = Element::new(dom, id);
+            if let Some(markdown) = sites.iter().find_map(|site| site.render_element(&element)) {
+                out.push(markdown);
+                return;
+            }
             if DROPPED_TAGS.contains(&tag)
                 || dom
                     .attr(id, "role")
@@ -769,7 +782,7 @@ fn render(dom: &Dom, id: usize, base: Option<&Url>, out: &mut Vec<String>) {
             }
 
             if tag == "tr"
-                && let Some(row) = table_row_cells(dom, id, base)
+                && let Some(row) = table_row_cells(dom, id, base, sites)
             {
                 if row.iter().any(|c| !c.is_empty()) {
                     out.push(format!("\n| {}", row.join(" | ")));
@@ -792,7 +805,7 @@ fn render(dom: &Dom, id: usize, base: Option<&Url>, out: &mut Vec<String>) {
 
             let start = out.len();
             for child in children {
-                render(dom, child, base, out);
+                render(dom, child, base, sites, out);
             }
 
             if tag == "a"
@@ -856,7 +869,12 @@ fn shorten_same_origin(base: &Url, target: &Url) -> String {
     href.to_string()
 }
 
-fn table_row_cells(dom: &Dom, row_id: usize, base: Option<&Url>) -> Option<Vec<String>> {
+fn table_row_cells(
+    dom: &Dom,
+    row_id: usize,
+    base: Option<&Url>,
+    sites: &[&dyn SiteParser],
+) -> Option<Vec<String>> {
     let subtree = dom.iter_preorder(row_id);
     let mut cells = Vec::new();
     for id in subtree {
@@ -880,7 +898,7 @@ fn table_row_cells(dom: &Dom, row_id: usize, base: Option<&Url>) -> Option<Vec<S
     Some(
         cells
             .into_iter()
-            .map(|cell| inline_ws(&text_of(dom, &[cell], base)).into_owned())
+            .map(|cell| inline_ws(&text_of(dom, &[cell], base, sites)).into_owned())
             .collect(),
     )
 }

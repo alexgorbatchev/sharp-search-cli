@@ -4,7 +4,7 @@ description: Use when searching the web, fetching web pages as Markdown, bypassi
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-02 16:17
-  last_modified: 2026-12-03 12:17
+  last_modified: 2026-12-03 13:42
   status: current
 ---
 
@@ -65,6 +65,8 @@ Positional argument: `<URL>` (required `http://` or `https://` URL).
 | `--format` | — | `string` | `markdown` | Page content format, `markdown` or `html`: converted Markdown, or the decoded raw HTML of the final page after redirects and JavaScript navigation (non-HTML responses print their decoded body either way) |
 | `--json` | — | `bool` | `false` | Print structured JSON (`url`, `title`, `text`, `offset`, `total_chars`, `next_offset`) |
 | `--help` | `-h` | `bool` | `false` | Print help |
+
+Site parsers add content the general conversion drops: Reddit video posts render as `[Video (MP4, WxH, Ns)](url)` and `[Video stream (HLS)](url)` links in place of the player.
 
 Default output starts with `# <title>` and the URL at `--offset 0`, followed by Markdown content and a `[Characters start-end of total. Use offset=end to continue]` footer when truncated. With `--format html`, stdout carries only the raw HTML chunk (no header or footer) and the continuation hint goes to stderr; JSON `text` holds the HTML. Use `--format html --max-chars 0` to capture markup that Markdown conversion drops, such as embedded media URLs.
 
