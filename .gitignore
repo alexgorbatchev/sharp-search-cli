@@ -1,0 +1,9 @@
+/target
+/bin
+/dist
+.dist/
+.tmp/
+.state/
+.cache/
+*.sqlite-wal
+*.sqlite-shm
