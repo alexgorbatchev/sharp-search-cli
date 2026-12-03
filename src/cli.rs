@@ -126,6 +126,16 @@ fn fetch_subcommand() -> Command {
                 .help("Total fetch timeout, e.g. 30s"),
         )
         .arg(
+            Arg::new("format")
+                .long("format")
+                .value_name("FORMAT")
+                .default_value("markdown")
+                .value_parser(["markdown", "html"])
+                .help(
+                    "Page content format: converted Markdown or the raw HTML it was converted from",
+                ),
+        )
+        .arg(
             Arg::new("json")
                 .long("json")
                 .action(ArgAction::SetTrue)
@@ -381,6 +391,9 @@ async fn execute_fetch(
         .copied()
         .unwrap_or(DEFAULT_TIMEOUT);
     let as_json = matches.get_flag("json");
+    let raw_html = matches
+        .get_one::<String>("format")
+        .is_some_and(|format| format == "html");
 
     let fetcher = custom_fetcher.unwrap_or_else(|| {
         Fetcher::with_options(FetchOptions {
@@ -390,7 +403,10 @@ async fn execute_fetch(
         })
     });
 
-    let page = fetcher.fetch(&url).await.map_err(io_err)?;
+    let mut page = fetcher.fetch(&url).await.map_err(io_err)?;
+    if raw_html && let Some(html) = page.html.take() {
+        page.text = html;
+    }
     let chunk = chunk_page(&page, offset, max_chars);
 
     if as_json {
@@ -400,6 +416,14 @@ async fn execute_fetch(
         }
         .map_err(io_err)?;
         writeln!(out, "{encoded}").map_err(io_err)?;
+    } else if raw_html {
+        write!(out, "{}", chunk.text).map_err(io_err)?;
+        if let Some(next) = chunk.next_offset {
+            eprintln!(
+                "sharp-search: characters {}-{next} of {}; use --offset {next} to continue",
+                chunk.offset, chunk.total_chars
+            );
+        }
     } else {
         let rendered = format_page_chunk(&chunk);
         writeln!(out, "{rendered}").map_err(io_err)?;

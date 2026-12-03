@@ -11,7 +11,7 @@
 # How It Works
 
 - Run `sharp-search search <QUERY>` to query search engines and print ranked titles, URLs, and snippets.
-- Run `sharp-search fetch <URL>` to download a page, follow safe redirects or inline JS navigation, and output Markdown (chunked by character offset when long).
+- Run `sharp-search fetch <URL>` to download a page, follow safe redirects or inline JS navigation, and output Markdown, or the page's raw HTML with `--format html` (chunked by character offset when long).
 
 # How it Really Works
 
@@ -48,6 +48,9 @@ sharp-search fetch https://example.com/
 
 # Fetch a long page in chunks
 sharp-search fetch https://example.com/long --offset 40000 --max-chars 40000
+
+# Save the raw HTML the Markdown is converted from
+sharp-search fetch https://example.com/ --format html --max-chars 0 > page.html
 
 # Print version or agent skill installation instructions
 sharp-search --version
@@ -91,6 +94,7 @@ This domain is for use in illustrative examples in documents.
 | `--max-chars <CHARS>` | — | `40000` | Maximum characters per chunk (`0` prints the full page) |
 | `--no-fallbacks` | — | `false` | Disable link-preview user-agent retries on blocked or sparse pages |
 | `--timeout <DURATION>` | — | `30s` | Total fetch timeout across redirects and body streaming |
+| `--format <FORMAT>` | — | `markdown` | `markdown` or `html` (raw HTML of the final page, without header or footer) |
 | `--json` | — | `false` | Print structured JSON output |
 | `--help` | `-h` | `false` | Print help |
 

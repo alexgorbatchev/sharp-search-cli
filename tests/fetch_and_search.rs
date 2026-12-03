@@ -309,11 +309,17 @@ async fn fetch_end_to_end_offline_suite() {
     assert_eq!(page.title, "Arrived");
     assert_eq!(page.text, "Arrived");
     assert_eq!(page.url, format!("{base}/page"));
+    let html = page
+        .html
+        .as_deref()
+        .expect("HTML pages keep their raw HTML");
+    assert!(html.contains("<title>Arrived</title>"), "{html}");
 
     // Plain text passthrough
     let plain = fetcher.fetch(&format!("{base}/plain")).await.unwrap();
     assert_eq!(plain.title, "");
     assert_eq!(plain.text, "plain text body");
+    assert_eq!(plain.html, None);
 
     // Redirect hop
     let hopped = fetcher.fetch(&format!("{base}/hop")).await.unwrap();
@@ -460,6 +466,7 @@ async fn fetch_end_to_end_offline_suite() {
         url: format!("{base}/empty"),
         title: String::new(),
         text: String::new(),
+        html: None,
     };
     let chunk_empty = chunk_page(&empty_page, 0, 100);
     assert!(format_page_chunk(&chunk_empty).contains("(the page has no text)"));

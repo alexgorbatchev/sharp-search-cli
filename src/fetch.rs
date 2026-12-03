@@ -37,7 +37,11 @@ pub const DEFAULT_FALLBACK_AGENTS: &[&str] = &[
 pub struct FetchedPage {
     pub url: String,
     pub title: String,
+    /// Markdown for HTML pages, or the decoded body for any other content type.
     pub text: String,
+    /// Decoded HTML of the final page the Markdown was converted from; `None` for non-HTML responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +193,7 @@ impl Fetcher {
         let mut last_title = String::new();
         let mut last_text = String::new();
         let mut last_body = Vec::new();
+        let mut last_charset: Option<String> = None;
         let mut scripted = false;
 
         for round in 0..=CHALLENGE_ROUNDS {
@@ -207,6 +212,7 @@ impl Fetcher {
                         url: shown.unwrap_or(loaded.url),
                         title: String::new(),
                         text,
+                        html: None,
                     },
                     false,
                 ));
@@ -217,6 +223,7 @@ impl Fetcher {
             last_title = title;
             last_text = text;
             last_body = loaded.body;
+            last_charset = loaded.charset.clone();
 
             if !last_text.is_empty() || round == CHALLENGE_ROUNDS || !scripted {
                 break;
@@ -261,12 +268,14 @@ impl Fetcher {
         let sparse = scripted
             && last_text.chars().count() < SPARSE_CHARS
             && count_links(&last_body) < SPARSE_LINKS;
+        let html = decode_body(&last_body, last_charset.as_deref());
 
         Ok((
             FetchedPage {
                 url: shown.unwrap_or(last_url),
                 title: last_title,
                 text: last_text,
+                html: Some(html),
             },
             sparse,
         ))

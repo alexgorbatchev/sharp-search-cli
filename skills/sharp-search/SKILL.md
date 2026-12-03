@@ -4,7 +4,7 @@ description: Use when searching the web, fetching web pages as Markdown, bypassi
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-02 16:17
-  last_modified: 2026-12-02 18:05
+  last_modified: 2026-12-03 12:17
   status: current
 ---
 
@@ -62,10 +62,11 @@ Positional argument: `<URL>` (required `http://` or `https://` URL).
 | `--max-chars` | — | `uint` | `40000` | Maximum characters per chunk (`0` outputs the full page) |
 | `--no-fallbacks` | — | `bool` | `false` | Disable link-preview user-agent retries on blocked or sparse pages |
 | `--timeout` | — | `duration` | `30s` | Positive total timeout across redirects and body streaming |
+| `--format` | — | `string` | `markdown` | Page content format, `markdown` or `html`: converted Markdown, or the decoded raw HTML of the final page after redirects and JavaScript navigation (non-HTML responses print their decoded body either way) |
 | `--json` | — | `bool` | `false` | Print structured JSON (`url`, `title`, `text`, `offset`, `total_chars`, `next_offset`) |
 | `--help` | `-h` | `bool` | `false` | Print help |
 
-Default output starts with `# <title>` and the URL at `--offset 0`, followed by Markdown content and a `[Characters start-end of total. Use offset=end to continue]` footer when truncated.
+Default output starts with `# <title>` and the URL at `--offset 0`, followed by Markdown content and a `[Characters start-end of total. Use offset=end to continue]` footer when truncated. With `--format html`, stdout carries only the raw HTML chunk (no header or footer) and the continuation hint goes to stderr; JSON `text` holds the HTML. Use `--format html --max-chars 0` to capture markup that Markdown conversion drops, such as embedded media URLs.
 
 Examples:
 
@@ -73,6 +74,7 @@ Examples:
 sharp-search fetch https://example.com/
 sharp-search page fetch https://example.com/long --offset 40000 --max-chars 20000
 sharp-search fetch https://example.com/ --no-fallbacks --json
+sharp-search fetch https://example.com/ --format html --max-chars 0 > page.html
 ```
 
 ## `sharp-search web` and `sharp-search page`

@@ -334,11 +334,95 @@ async fn cli_commands_modes_skill_and_errors() {
         Mode::Agent,
         &mut buf,
         None,
-        Some(fetcher),
+        Some(fetcher.clone()),
     )
     .await
     .unwrap();
     assert_eq!(String::from_utf8(buf).unwrap().lines().count(), 1);
+
+    // --format html prints the raw page HTML without the Markdown header
+    let mut buf = Vec::new();
+    run_with_backends(
+        [
+            "sharp-search",
+            "fetch",
+            &long_url,
+            "--format",
+            "html",
+            "--max-chars",
+            "0",
+        ],
+        Mode::Human,
+        &mut buf,
+        None,
+        Some(fetcher.clone()),
+    )
+    .await
+    .unwrap();
+    let raw = String::from_utf8(buf).unwrap();
+    assert!(
+        raw.starts_with("<title>One</title><p>aaa"),
+        "{}",
+        &raw[..40]
+    );
+    assert!(!raw.contains("# One"));
+
+    // Raw HTML chunks and JSON carry the HTML too
+    let mut buf = Vec::new();
+    run_with_backends(
+        [
+            "sharp-search",
+            "fetch",
+            &long_url,
+            "--format",
+            "html",
+            "--max-chars",
+            "18",
+        ],
+        Mode::Human,
+        &mut buf,
+        None,
+        Some(fetcher.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(buf).unwrap(), "<title>One</title>");
+
+    let mut buf = Vec::new();
+    run_with_backends(
+        [
+            "sharp-search",
+            "fetch",
+            &long_url,
+            "--format",
+            "html",
+            "--max-chars",
+            "18",
+            "--json",
+        ],
+        Mode::Agent,
+        &mut buf,
+        None,
+        Some(fetcher.clone()),
+    )
+    .await
+    .unwrap();
+    let parsed: Value = serde_json::from_slice(&buf).unwrap();
+    assert_eq!(parsed["text"], "<title>One</title>");
+    assert_eq!(parsed["next_offset"], 18);
+
+    // Invalid format values are rejected
+    assert!(
+        run_with_backends(
+            ["sharp-search", "fetch", &long_url, "--format", "pdf"],
+            Mode::Human,
+            &mut Vec::new(),
+            None,
+            Some(fetcher),
+        )
+        .await
+        .is_err()
+    );
 
     // Non-public IP rejection via real default Fetcher path
     let err = run(
