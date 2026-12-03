@@ -1,6 +1,6 @@
 # sharp-search-cli
 
-Standalone Rust CLI and MCP server for web search and Markdown page fetching, ported from `Belluxx/sharp-search`. The executable and agent skill are both named `sharp-search`.
+Standalone Rust CLI for web search and Markdown page fetching, ported from `Belluxx/sharp-search`. The executable and agent skill are both named `sharp-search`.
 
 ## Source installation
 
@@ -22,5 +22,5 @@ With the Rust toolchain (`rustc` >= 1.87) plus `cmake`, `clang`, `perl`, and `na
 - **Public repository:** Never commit secrets, credentials, or private internal hostnames or domains. Keep the repository, tests, and CI completely independent of parent workspace paths or sibling checkouts.
 - **SSRF protection (`src/net.rs`, `src/fetch.rs`):** Validate every URL (`http`/`https`, non-empty host, rejecting empty-authority `http:///path`), check every resolved IP (including IPv4-mapped IPv6 and NAT64 `64:ff9b::/96`) against `IpPolicy`, manually follow at most 5 redirects re-checking every hop, and pin each connection through `PinnedResolver`.
 - **JS navigation sandbox (`src/challenge.rs`):** Keep `rquickjs` on QuickJS's own allocator (never enable `rquickjs/rust-alloc`, which turns `set_memory_limit` into a no-op). Always enforce memory, stack, and interrupt-handler time limits, expose zero filesystem/process/network APIs, and validate same-origin navigation in Rust before issuing the next request.
-- **CLI & Agent Skill (`src/cli.rs`, `skills/sharp-search/SKILL.md`):** Use `clap` and `cli-command-kit`. Fold home-directory paths in diagnostics, keep `skill` output byte-identical across modes without embedding `SKILL.md`, and keep raw `--version` to `<version>\n`. Update `skills/sharp-search/SKILL.md` (including `metadata.last_modified`) in the same change as any command, argument, flag, default, environment variable, output, or side-effect change; `tests/mcp_and_cli.rs` verifies `cli_command_kit::skill_omissions` is empty.
+- **CLI & Agent Skill (`src/cli.rs`, `skills/sharp-search/SKILL.md`):** Use `clap` and `cli-command-kit`. Fold home-directory paths in diagnostics, keep `skill` output byte-identical across modes without embedding `SKILL.md`, and keep raw `--version` to `<version>\n`. Update `skills/sharp-search/SKILL.md` (including `metadata.last_modified`) in the same change as any command, argument, flag, default, environment variable, output, or side-effect change; `tests/cli.rs` verifies `cli_command_kit::skill_omissions` is empty.
 - **Offline hermetic tests:** Never hit live third-party websites or anti-bot gates in tests. Use local loopback HTTP servers and injected `HostResolver` / `IpPolicy` implementations, and maintain at least 90% line and function coverage across `src/`.

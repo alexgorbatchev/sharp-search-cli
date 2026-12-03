@@ -1,10 +1,10 @@
 ---
 name: sharp-search
-description: Use when searching the web, fetching web pages as Markdown, bypassing sparse or JS-navigated interstitial pages, or running the sharp-search MCP server via the sharp-search CLI.
+description: Use when searching the web, fetching web pages as Markdown, bypassing sparse or JS-navigated interstitial pages via the sharp-search CLI.
 author: alexgorbatchev
 metadata:
   created_on: 2026-12-02 16:17
-  last_modified: 2026-12-02 16:17
+  last_modified: 2026-12-02 18:05
   status: current
 ---
 
@@ -73,30 +73,6 @@ Examples:
 sharp-search fetch https://example.com/
 sharp-search page fetch https://example.com/long --offset 40000 --max-chars 20000
 sharp-search fetch https://example.com/ --no-fallbacks --json
-```
-
-## `sharp-search mcp` and `sharp-search mcp serve`
-
-Run the Model Context Protocol JSON-RPC 2.0 server exposing two read-only tools: `search` (`query`, optional `limit`) and `fetch` (`url`, optional `offset`, backed by a 16-page LRU cache). Serves newline-delimited JSON-RPC over stdio by default, or Streamable HTTP at `POST /mcp` when `--http` is set (rejecting non-localhost `Origin` headers with HTTP 403 and non-POST methods with HTTP 405).
-
-Usage: `sharp-search mcp serve [OPTIONS]`.
-
-Environment variable: `SEARXNG_URL` sets the default value for `--searxng-url`.
-
-| Flag | Short | Type | Default | Meaning |
-| :--- | :--- | :--- | :--- | :--- |
-| `--http` | — | `bool` | `false` | Serve Streamable HTTP at `/mcp` instead of stdio |
-| `--host` | — | `string` | `127.0.0.1` | HTTP bind address when `--http` is enabled |
-| `--port` | — | `uint16` | `8080` | HTTP bind port when `--http` is enabled |
-| `--no-fallbacks` | — | `bool` | `false` | Disable fallback user agents for MCP `fetch` calls |
-| `--searxng-url` | — | `string` | `SEARXNG_URL` | Optional SearXNG instance URL for MCP `search` calls |
-| `--help` | `-h` | `bool` | `false` | Print help |
-
-Examples:
-
-```sh
-sharp-search mcp serve
-sharp-search mcp serve --http --host 127.0.0.1 --port 8080 --no-fallbacks
 ```
 
 ## `sharp-search web` and `sharp-search page`

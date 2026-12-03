@@ -4,13 +4,11 @@ use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use cli_command_kit::{HelpOptions, Mode, SkillSource, display_message};
-use tokio::io::{BufReader, stdin, stdout};
 
 use crate::fetch::{
     DEFAULT_PAGE_CHARACTERS, DEFAULT_TIMEOUT, FetchOptions, Fetcher, chunk_page, format_page_chunk,
     normalize_url,
 };
-use crate::mcp::{DEFAULT_HTTP_PORT, McpServer};
 use crate::search::{
     DEFAULT_LIMIT, DEFAULT_SEARCH_TIMEOUT, MAX_LIMIT, SearchConfig, SearchEngine, Searcher,
     format_search_agent, format_search_text,
@@ -135,49 +133,9 @@ fn fetch_subcommand() -> Command {
         )
 }
 
-fn mcp_serve_subcommand() -> Command {
-    Command::new("serve")
-        .about("Start the MCP server over stdio or Streamable HTTP")
-        .arg(
-            Arg::new("http")
-                .long("http")
-                .action(ArgAction::SetTrue)
-                .help("Serve Streamable HTTP at /mcp instead of stdio"),
-        )
-        .arg(
-            Arg::new("host")
-                .long("host")
-                .value_name("ADDR")
-                .default_value("127.0.0.1")
-                .help("HTTP bind address when --http is enabled"),
-        )
-        .arg(
-            Arg::new("port")
-                .long("port")
-                .value_name("PORT")
-                .default_value("8080")
-                .value_parser(value_parser!(u16))
-                .help("HTTP bind port when --http is enabled"),
-        )
-        .arg(
-            Arg::new("no-fallbacks")
-                .long("no-fallbacks")
-                .action(ArgAction::SetTrue)
-                .help("Disable fallback link-preview user agents on blocked or sparse pages"),
-        )
-        .arg(
-            Arg::new("searxng-url")
-                .long("searxng-url")
-                .value_name("URL")
-                .env("SEARXNG_URL")
-                .help("Optional SearXNG instance URL instead of built-in metasearch"),
-        )
-}
-
 pub fn build_command() -> Command {
     let search = search_subcommand();
     let fetch = fetch_subcommand();
-    let mcp_serve = mcp_serve_subcommand();
 
     Command::new(CLI_NAME)
         .about("Search the web and fetch pages as Markdown without a browser or API keys")
@@ -205,13 +163,6 @@ pub fn build_command() -> Command {
                 .disable_help_subcommand(true)
                 .subcommand_required(true)
                 .subcommand(fetch),
-        )
-        .subcommand(
-            Command::new("mcp")
-                .about("Run the Model Context Protocol server")
-                .disable_help_subcommand(true)
-                .subcommand_required(true)
-                .subcommand(mcp_serve),
         )
         .subcommand(
             Command::new("help")
@@ -331,10 +282,6 @@ async fn run_inner(
         Some(("page", group)) => match group.subcommand() {
             Some(("fetch", sub)) => execute_fetch(sub, mode, out, custom_fetcher).await,
             _ => unreachable!("clap subcommand_required enforces page subcommand"),
-        },
-        Some(("mcp", group)) => match group.subcommand() {
-            Some(("serve", sub)) => execute_mcp(sub, custom_searcher, custom_fetcher).await,
-            _ => unreachable!("clap subcommand_required enforces mcp subcommand"),
         },
         _ => {
             let help_text =
@@ -458,47 +405,4 @@ async fn execute_fetch(
         writeln!(out, "{rendered}").map_err(io_err)?;
     }
     Ok(())
-}
-
-async fn execute_mcp(
-    matches: &ArgMatches,
-    custom_searcher: Option<Searcher>,
-    custom_fetcher: Option<Fetcher>,
-) -> Result<(), CliError> {
-    let http = matches.get_flag("http");
-    let host = matches
-        .get_one::<String>("host")
-        .map(String::as_str)
-        .unwrap_or("127.0.0.1");
-    let port = matches
-        .get_one::<u16>("port")
-        .copied()
-        .unwrap_or(DEFAULT_HTTP_PORT);
-    let fallbacks = !matches.get_flag("no-fallbacks");
-    let searxng_url = matches
-        .get_one::<String>("searxng-url")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    let searcher = custom_searcher.unwrap_or_else(|| {
-        Searcher::with_config(SearchConfig {
-            searxng_url,
-            ..Default::default()
-        })
-    });
-    let fetcher = custom_fetcher.unwrap_or_else(|| {
-        Fetcher::with_options(FetchOptions {
-            fallbacks,
-            ..Default::default()
-        })
-    });
-    let server = McpServer::new(searcher, fetcher);
-
-    if http {
-        eprintln!("sharp-search: listening on http://{host}:{port}/mcp");
-        server.serve_http(host, port).await.map_err(io_err)
-    } else {
-        let reader = BufReader::new(stdin());
-        server.serve_streams(reader, stdout()).await.map_err(io_err)
-    }
 }

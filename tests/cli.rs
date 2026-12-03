@@ -2,13 +2,11 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::header::{ALLOW, CONTENT_TYPE, ORIGIN};
-use axum::http::{HeaderValue, Request, StatusCode};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use cli_command_kit::{Mode, fold_message, skill_omissions};
@@ -18,10 +16,8 @@ use sharp_search_cli::cli::{
     run_with_backends,
 };
 use sharp_search_cli::fetch::{FetchOptions, Fetcher};
-use sharp_search_cli::mcp::McpServer;
 use sharp_search_cli::net::{IpPolicy, SystemHostResolver};
 use sharp_search_cli::search::{SearchConfig, Searcher};
-use tower::ServiceExt;
 
 #[derive(Debug)]
 struct LoopbackOnly;
@@ -43,25 +39,19 @@ impl io::Write for FailingWriter {
     }
 }
 
-async fn spawn_fixture_server() -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+async fn spawn_fixture_server() -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let hits_clone = hits.clone();
 
     let app = Router::new()
         .route(
             "/long",
-            get(move || {
-                let hits = hits_clone.clone();
-                async move {
-                    hits.fetch_add(1, Ordering::SeqCst);
+            get(|| async {
                     let body = format!("<title>One</title><p>{}</p>", "a".repeat(40_010));
                     let mut resp = (StatusCode::OK, body).into_response();
                     resp.headers_mut()
                         .insert(CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
                     resp
-                }
             }),
         )
         .route(
@@ -82,7 +72,7 @@ async fn spawn_fixture_server() -> (String, Arc<AtomicUsize>, tokio::task::JoinH
     let handle = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    (format!("http://127.0.0.1:{port}"), hits, handle)
+    (format!("http://127.0.0.1:{port}"), handle)
 }
 
 fn make_backends(base: &str) -> (Searcher, Fetcher) {
@@ -99,276 +89,8 @@ fn make_backends(base: &str) -> (Searcher, Fetcher) {
 }
 
 #[tokio::test]
-async fn mcp_protocol_tools_chunks_stdio_and_http() {
-    let (base, hits, handle) = spawn_fixture_server().await;
-    let (searcher, fetcher) = make_backends(&base);
-    let server = McpServer::new(searcher, fetcher);
-
-    // initialize, notifications, unknown method, ping, parse error, invalid request
-    let init = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {"protocolVersion": "2025-11-25"}
-        }))
-        .await
-        .unwrap();
-    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
-    assert_eq!(init["result"]["serverInfo"]["name"], "sharp-search");
-
-    assert!(
-        server
-            .answer(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-            .await
-            .is_none()
-    );
-    assert_eq!(
-        server
-            .answer(&json!({"jsonrpc": "2.0", "id": "a", "method": "server/discover"}))
-            .await
-            .unwrap()["error"]["code"],
-        -32601
-    );
-    assert_eq!(
-        server
-            .answer(&json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}))
-            .await
-            .unwrap(),
-        json!({"jsonrpc": "2.0", "id": 0, "result": {}})
-    );
-    assert_eq!(
-        server.answer_line(b"{").await.unwrap()["error"]["code"],
-        -32700
-    );
-    assert_eq!(
-        server.answer_line(b"[]").await.unwrap()["error"]["code"],
-        -32600
-    );
-
-    // tools/list and unknown tool
-    let tools = server
-        .answer(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
-        .await
-        .unwrap()["result"]["tools"]
-        .clone();
-    assert_eq!(tools[0]["name"], "search");
-    assert_eq!(tools[1]["name"], "fetch");
-    assert_eq!(tools[0]["inputSchema"]["required"], json!(["query"]));
-    assert_eq!(
-        tools[1]["inputSchema"]["properties"]["offset"]["type"],
-        "number"
-    );
-
-    let unknown = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {"name": "delete", "arguments": {}}
-        }))
-        .await
-        .unwrap()["result"]
-        .clone();
-    assert_eq!(unknown["content"][0]["text"], "Unknown tool: delete");
-    assert_eq!(unknown["isError"], true);
-
-    // Chunks + LRU cache
-    let long_url = format!("{base}/long");
-    let first = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": {"name": "fetch", "arguments": {"url": format!(" {long_url} ")}}
-        }))
-        .await
-        .unwrap()["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(first.starts_with(&format!("# One\n{long_url}\n\naaa")));
-    assert!(first.ends_with("[Characters 0-40000 of 40010. Use offset=40000 to continue]"));
-
-    let rest = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {"name": "fetch", "arguments": {"url": &long_url, "offset": 40000.0}}
-        }))
-        .await
-        .unwrap()["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(rest, "a".repeat(10));
-
-    let past = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 6,
-            "method": "tools/call",
-            "params": {"name": "fetch", "arguments": {"url": &long_url, "offset": 50000}}
-        }))
-        .await
-        .unwrap()["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(past, "(offset is past the end of the page)");
-
-    // offset=0 refetches; cached offsets did not trigger extra fetches
-    let _again = server
-        .answer(&json!({
-            "jsonrpc": "2.0",
-            "id": 7,
-            "method": "tools/call",
-            "params": {"name": "fetch", "arguments": {"url": &long_url}}
-        }))
-        .await
-        .unwrap();
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
-
-    // Stdio streams: concurrent lines and EOF drain
-    let input = format!(
-        "{}\n{}\n{}\n",
-        json!({"jsonrpc":"2.0","id":10,"method":"ping"}),
-        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-        json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"search","arguments":{"query":"test","limit":2}}})
-    );
-    let mut out_buf: Vec<u8> = Vec::new();
-    let (mut client_w, server_r) = tokio::io::duplex(4096);
-    let (server_w, mut client_r) = tokio::io::duplex(4096);
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let srv_clone = server.clone();
-    let srv_task = tokio::spawn(async move {
-        srv_clone
-            .serve_streams(tokio::io::BufReader::new(server_r), server_w)
-            .await
-            .unwrap();
-    });
-    client_w.write_all(input.as_bytes()).await.unwrap();
-    drop(client_w);
-    client_r.read_to_end(&mut out_buf).await.unwrap();
-    srv_task.await.unwrap();
-    let stdio_out = String::from_utf8(out_buf).unwrap();
-    assert_eq!(stdio_out.lines().count(), 2);
-    assert!(stdio_out.contains("Example snippet"));
-
-    // Streamable HTTP transport checks
-    let router = server.http_router();
-
-    let resp = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/mcp")
-                .header(ORIGIN, "http://localhost:3000")
-                .body(Body::from(
-                    json!({"jsonrpc":"2.0","id":1,"method":"ping"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    // Notification returns 202
-    let resp = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/mcp")
-                .body(Body::from(
-                    json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::ACCEPTED);
-
-    // GET returns 405 with Allow: POST
-    let resp = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/mcp")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(resp.headers().get(ALLOW).unwrap(), "POST");
-
-    // Cross-origin and malformed origin return 403
-    for bad_origin in ["https://site.example", "not a url"] {
-        let resp = router
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/mcp")
-                    .header(ORIGIN, bad_origin)
-                    .body(Body::from("{}"))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-
-    // Unknown path returns 404
-    let resp = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/other")
-                .body(Body::from("{}"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-
-    // Empty body and malformed JSON return 400
-    let resp = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/mcp")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-
-    let resp = router
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/mcp")
-                .body(Body::from("{"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-
-    handle.abort();
-}
-
-#[tokio::test]
 async fn cli_commands_modes_skill_and_errors() {
-    let (base, _, handle) = spawn_fixture_server().await;
+    let (base, handle) = spawn_fixture_server().await;
 
     // --version prints raw version + newline
     let mut out = Vec::new();
@@ -394,8 +116,6 @@ async fn cli_commands_modes_skill_and_errors() {
         vec!["sharp-search", "fetch", "--help"],
         vec!["sharp-search", "web", "--help"],
         vec!["sharp-search", "page", "--help"],
-        vec!["sharp-search", "mcp", "--help"],
-        vec!["sharp-search", "mcp", "serve", "--help"],
     ] {
         let mut buf = Vec::new();
         run(argv.clone(), Mode::Agent, &mut buf).await.unwrap();
@@ -462,13 +182,13 @@ async fn cli_commands_modes_skill_and_errors() {
     // End-to-end CLI search & web search in human/agent/json modes, plus `help` subcommand and engine/searxng flags
     let mut help_sub = Vec::new();
     run(
-        ["sharp-search", "help", "mcp", "serve"],
+        ["sharp-search", "help", "fetch"],
         Mode::Human,
         &mut help_sub,
     )
     .await
     .unwrap();
-    assert!(String::from_utf8(help_sub).unwrap().contains("--http"));
+    assert!(String::from_utf8(help_sub).unwrap().contains("--offset"));
     assert!(
         run(
             ["sharp-search", "help", "no-such-cmd"],
@@ -677,9 +397,8 @@ fn skill_file_matches_live_command_interface() {
 }
 
 #[test]
-fn binary_entrypoint_executes_version_error_and_mcp_stdio() {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+fn binary_entrypoint_executes_version_and_error() {
+    use std::process::Command;
 
     let bin = env!("CARGO_BIN_EXE_sharp-search");
 
@@ -699,76 +418,4 @@ fn binary_entrypoint_executes_version_error_and_mcp_stdio() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8(out.stderr).unwrap().starts_with("ERR: "));
-
-    // mcp serve over stdio handles initialize + ping and exits cleanly at EOF
-    let mut child = Command::new(bin)
-        .args(["mcp", "serve", "--no-fallbacks"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    {
-        let stdin = child.stdin.as_mut().unwrap();
-        writeln!(
-            stdin,
-            "{}",
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}})
-        )
-        .unwrap();
-        writeln!(stdin, "{}", json!({"jsonrpc":"2.0","id":2,"method":"ping"})).unwrap();
-    }
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("\"sharp-search\""));
-    assert_eq!(stdout.lines().count(), 2);
-}
-
-#[tokio::test]
-async fn mcp_serve_http_binds_and_serves_real_socket() {
-    // Pick an available port then start `mcp serve --http` in a task and ping it
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-
-    let port_str = port.to_string();
-    let task = tokio::spawn(async move {
-        let mut sink = Vec::new();
-        let _ = run(
-            [
-                "sharp-search",
-                "mcp",
-                "serve",
-                "--http",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &port_str,
-            ],
-            Mode::Human,
-            &mut sink,
-        )
-        .await;
-    });
-
-    let client = wreq::Client::new();
-    let url = format!("http://127.0.0.1:{port}/mcp");
-    let mut ok = false;
-    for _ in 0..30 {
-        if let Ok(resp) = client
-            .post(&url)
-            .body(json!({"jsonrpc":"2.0","id":1,"method":"ping"}).to_string())
-            .send()
-            .await
-        {
-            if resp.status() == StatusCode::OK {
-                ok = true;
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    task.abort();
-    assert!(ok, "MCP HTTP server failed to answer ping");
 }

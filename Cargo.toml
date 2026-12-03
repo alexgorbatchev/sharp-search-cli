@@ -4,14 +4,13 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.87"
 license = "MIT"
-description = "Rust CLI and MCP server for web search and Markdown page fetching with Safari TLS emulation and sandboxed JS navigation"
+description = "Rust CLI for web search and Markdown page fetching with Safari TLS emulation and sandboxed JS navigation"
 
 [[bin]]
 name = "sharp-search"
 path = "src/main.rs"
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 clap = { version = "4.6", features = ["string", "env"] }
 cli-command-kit = { git = "https://github.com/alexgorbatchev/cli-command-kit-rust.git", rev = "e0c4b362ee18003dca18530b37f2dbcb5fc0069b" }
 encoding_rs = "0.8"
@@ -19,20 +18,19 @@ futures-util = "0.3"
 html5ever = "0.40"
 http = "1"
 humantime = "2"
-lru = "0.16"
 percent-encoding = "2"
 regex = "1"
 rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
 url = "2"
 wreq = { version = "6.0.0-rc.31", features = ["cookies", "gzip", "brotli", "deflate", "zstd", "stream"] }
 wreq-util = { version = "3.0.0-rc.14", features = ["emulation"] }
 
 [dev-dependencies]
-tower = { version = "0.5", features = ["util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 
 [profile.dev]
 debug = "line-tables-only"
