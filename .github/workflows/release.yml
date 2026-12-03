@@ -38,13 +38,11 @@ jobs:
             os: darwin
             arch: arm64
             suffix: ''
+          # No Windows arm64: BoringSSL (via wreq) links x86_64 assembly objects into
+          # aarch64-pc-windows-msvc builds and fails with LNK1181.
           - runner: windows-2025
             os: windows
             arch: amd64
-            suffix: '.exe'
-          - runner: windows-11-arm
-            os: windows
-            arch: arm64
             suffix: '.exe'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
